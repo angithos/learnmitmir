@@ -8,7 +8,7 @@ Originally developed as a personal project to improve my German, the application
 
 ## 🚀 Live Demo
 
-**Live Application:** [Add your Vercel deployment URL]
+**Live Application:** https://learnmitmir.vercel.app/
 
 **GitHub Repository:** [https://github.com/angithos/learnmitmir](https://github.com/angithos/learnmitmir)
 

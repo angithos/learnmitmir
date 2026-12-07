@@ -26,6 +26,8 @@ Generate German grammar exercises based on selected topics and practice through 
 
 ![Grammar Quiz](screenshots/GrammarPage.png)
 
+![Vocabulary](screenshots/WordFormIdentifier.png)
+
 ### Vocabulary Management
 
 Search for German words and save them to a personal vocabulary collection. Dictionary information, including grammatical gender, part of speech and definitions, is retrieved automatically.

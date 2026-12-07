@@ -3,12 +3,23 @@ import { auth } from "../firebase/firebaseconfig";
 import { useState } from "react";
 import { fetchDueReviews } from "../utils/fetchQuestions";
 import "../styles/Dashboard.css";
+import { signOut } from "firebase/auth";
 
 export default function Dashboard() {
   const user = auth.currentUser;
-
+  const username = user?.email?.split("@")[0] || "Learner";
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
+
+  const handleSignOut = async () => {
+    try {
+      await signOut(auth);
+      navigate("/signin");
+    } catch (error) {
+      console.error("Error signing out:", error);
+      alert("Failed to sign out. Please try again.");
+    }
+  };
 
   const startReviewDeck = async () => {
     setLoading(true);
@@ -16,7 +27,7 @@ export default function Dashboard() {
     try {
       // Temporary TRUE for testing.
       // Change to FALSE when the real review logic is ready.
-      const dueItems = await fetchDueReviews(true);
+      const dueItems = await fetchDueReviews(false);
 
       if (dueItems.length === 0) {
         alert("You're all caught up! No reviews are due right now.");
@@ -39,16 +50,24 @@ export default function Dashboard() {
       <div className="dashboard-container">
 
         {/* Header */}
-
         <header className="dashboard-header">
-          <h1 className="dashboard-title">
-            Guten Morgen, {user?.email || "User"} 👋
-          </h1>
+  <div>
+    <h1 className="dashboard-title">
+    Guten Morgen, {username}! 👋
+    </h1>
 
-          <p className="dashboard-subtitle">
-            Welcome back! Ready to learn some German?
-          </p>
-        </header>
+    <p className="dashboard-subtitle">
+      Welcome back! Ready to learn some German?
+    </p>
+  </div>
+
+  <button
+    className="logout-button"
+    onClick={handleSignOut}
+  >
+    Sign Out
+  </button>
+</header>
 
 
         {/* Review */}

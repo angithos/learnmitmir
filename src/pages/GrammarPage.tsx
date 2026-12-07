@@ -1,13 +1,52 @@
 import { useNavigate } from "react-router";
 import { auth } from "../firebase/firebaseconfig";
 import GrammarSandboxInput from "./GrammarInputField";
+import { useEffect, useState } from "react";
 import "../styles/GrammarPage.css";
-import { fetchQuizQuestions } from "../utils/fetchQuestions";
+import WordFormsSearch from "../components/WordForms/WordFormsSearch";
+import {
+  fetchQuizQuestions,
+  fetchQuestionConcepts
+} from "../utils/fetchQuestions";
+// import { resolveGermanLemma, extractVerbForms } from "../utils/lemmaResolver";
 
 
 export default function GrammarPage() {
+  const [concepts, setConcepts] = useState<string[]>([]);
+const [selectedConcept, setSelectedConcept] = useState("all");
+const [loadingConcepts, setLoadingConcepts] = useState(true);
   const user = auth.currentUser;
   const navigate = useNavigate();
+
+  useEffect(() => {
+    async function loadConcepts() {
+      const fetchedConcepts = await fetchQuestionConcepts();
+  
+      setConcepts(fetchedConcepts);
+      setLoadingConcepts(false);
+    }
+  
+    loadConcepts();
+  }, []);
+
+  // const testLemmaResolver = async () => {
+  //   const words = ["sehen", "sah", "gesehen"];
+  
+  //   for (const word of words) {
+  //     const result = await resolveGermanLemma(word);
+  
+  //     if (result) {
+  //       const forms = extractVerbForms(
+  //         result.dictionaryData.entries
+  //       );
+  
+  //       console.log(word, {
+  //         baseWord: result.baseWord,
+  //         forms: forms
+  //       });
+  //     }
+  //   }
+  // };
   const handleAISandboxCall = async (selectedTopic: string) => {
     if (!user) {
       alert("Please log in to generate sandbox questions.");
@@ -47,22 +86,32 @@ export default function GrammarPage() {
     }
   };
 
-  async function handleRandomQuiz(){
-    // Random grammar quiz logic will be implemented later.
+  async function handleRandomQuiz() {
     try {
-      const questions=await fetchQuizQuestions();
+      const concept = selectedConcept === "all"
+        ? undefined
+        : selectedConcept;
+  
+      const questions = await fetchQuizQuestions(concept);
+  
       if (questions === null) {
-          console.log("No authenticated user");
-          return;
+        console.log("No authenticated user");
+        return;
       }
-      console.log(questions)
+  
+      if (questions.length === 0) {
+        alert("No questions available for this concept.");
+        return;
+      }
+  
       navigate("/question_renderer", {
         state: { customQuestions: questions },
       });
+  
     } catch (error) {
       console.error("Failed to fetch quiz questions:", error);
+    }
   }
-  };
 
   return (
     <main className="grammar-page">
@@ -100,6 +149,8 @@ export default function GrammarPage() {
               </div>
             </div>
 
+
+
             <GrammarSandboxInput
               onGenerate={handleAISandboxCall}
             />
@@ -122,7 +173,38 @@ export default function GrammarPage() {
                 </p>
               </div>
             </div>
+            <div className="concept-selector">
+  <h3>Select a concept</h3>
 
+  {loadingConcepts ? (
+    <p>Loading concepts...</p>
+  ) : (
+    <div className="concept-slider">
+
+      <button
+        className={`concept-option ${
+          selectedConcept === "all" ? "active" : ""
+        }`}
+        onClick={() => setSelectedConcept("all")}
+      >
+        All Concepts
+      </button>
+
+      {concepts.map((concept) => (
+        <button
+          key={concept}
+          className={`concept-option ${
+            selectedConcept === concept ? "active" : ""
+          }`}
+          onClick={() => setSelectedConcept(concept)}
+        >
+          {concept.replace(/_/g, " ")}
+        </button>
+      ))}
+
+    </div>
+  )}
+</div>
             <button
               className="grammar-action-button"
               onClick={handleRandomQuiz}
@@ -130,6 +212,28 @@ export default function GrammarPage() {
               Start Random Quiz →
             </button>
           </article>
+          {/* Word Forms & Conjugation */}
+
+<article className="grammar-card">
+  <div className="grammar-card-header">
+    <div className="grammar-card-icon">
+      📖
+    </div>
+
+    <div>
+      <h2>Word Forms & Conjugation</h2>
+
+      <p>
+        Explore German verb conjugations, past forms
+        and grammatical transformations.
+      </p>
+    </div>
+  </div>
+
+  <WordFormsSearch />
+</article>
+
+ 
 
         </section>
 

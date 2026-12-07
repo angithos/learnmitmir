@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-
+import { ReviewQuestion } from "../utils/fetchQuestions";
 import { Question } from "../types/Question";
 import { EvaluationResultType } from "../utils/evaluation";
 import { evaluateArticle, evaluateTranslations } from "../utils/evaluation";
 import { mapToRating } from "../utils/rating";
-import { saveReviewProgress, sm2 } from "../utils/sm2";
+import { saveReviewProgress} from "../utils/sm2";
 import { MOCK_QUESTIONS } from "./mockdata";
 import { useLocation, useNavigate } from "react-router";
+import { SM2State } from "../utils/sm2";
 
 interface AnswerResult {
   question: string;
@@ -22,12 +23,13 @@ export default function QuestionRenderer() {
   const navigate = useNavigate();
   const selectedTopic = location.state?.topic || "nominativ";
 
-  const [questions] = useState<Question[]>(() => {
+  const [questions] = useState<(Question | ReviewQuestion)[]>(() => {
     if (location.state?.customQuestions) {
-      return location.state.customQuestions;
+        return location.state.customQuestions;
     }
+
     return MOCK_QUESTIONS[selectedTopic] || MOCK_QUESTIONS["nominativ"];
-  });
+});
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
@@ -45,7 +47,7 @@ export default function QuestionRenderer() {
   /* ==========================================
      SUBMIT HANDLER
      ========================================== */
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     const timeTaken = Date.now() - startTime;
     let result: EvaluationResultType;
     let finalUserAnswer = "";
@@ -61,21 +63,31 @@ export default function QuestionRenderer() {
     }
   
     const rating = mapToRating(result);
-    const updated = sm2({ interval: 0, easeFactor: 2.5, repetitions: 0 }, rating);
-    console.log("SM2 UPDATE:", updated);
-    //tweak here 
-    const currentSM2State = (currentQuestion as any).sm2State || {
-      interval: 0,
-      easeFactor: 2.5,
-      repetitions: 0,
-    };
-    //idk what this does
-    saveReviewProgress(
-      currentQuestion.id,
-      currentQuestion.topic,
-      rating,
-      currentSM2State
+
+    const currentSM2State: SM2State =
+    "sm2State" in currentQuestion
+        ? currentQuestion.sm2State
+        : {
+            interval: 0,
+            easeFactor: 2.5,
+            repetitions: 0,
+        };
+        console.log("PREVIOUS SM2 STATE:", currentSM2State);
+        console.log("QUESTION:", currentQuestion.id);
+    const saved = await saveReviewProgress(
+        currentQuestion.id,
+        currentQuestion.topic,
+        rating,
+        currentSM2State
     );
+    console.log("FULL CURRENT QUESTION:", currentQuestion);
+console.log("QUESTION ID:", currentQuestion.id);
+console.log("QUESTION TOPIC:", currentQuestion.topic);
+    
+    if (!saved) {
+        console.error("Review progress could not be saved.");
+        return;
+    }
 
     setResults((prev) => [
       ...prev,

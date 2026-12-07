@@ -1,8 +1,9 @@
+
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import OpenAI from "openai";
 import admin from "firebase-admin";
 
-// --- Firebase Admin init (once) ---
+// Initialize Firebase Admin once
 if (!admin.apps.length) {
   admin.initializeApp({
     credential: admin.credential.cert({
@@ -16,7 +17,7 @@ if (!admin.apps.length) {
 const db = admin.firestore();
 
 const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY!,
+  apiKey: process.env.OPENAI_API_KEY,
 });
 
 export default async function handler(
@@ -24,115 +25,181 @@ export default async function handler(
   res: VercelResponse
 ) {
   try {
-    // 1️⃣ Verify auth
-    const authHeader = req.headers.authorization;
-    if (!authHeader) {
-      return res.status(401).json({ error: "Unauthorized" });
+    // Only allow POST requests
+    if (req.method !== "POST") {
+      return res.status(405).json({
+        error: "Method not allowed",
+      });
     }
 
-    const token = authHeader.replace("Bearer ", "");
+    // Verify Firebase authentication
+    const authHeader = req.headers.authorization;
+
+    if (!authHeader?.startsWith("Bearer ")) {
+      return res.status(401).json({
+        error: "Unauthorized",
+      });
+    }
+
+    const token = authHeader.slice(7);
     const decoded = await admin.auth().verifyIdToken(token);
     const userId = decoded.uid;
 
-    // 2️⃣ Input: Capture the custom topic typed in by the user
-    const { topic } = req.body;
-    if (!topic) {
-      return res.status(400).json({ error: "Missing 'topic' parameter in request body." });
+    // Validate topic
+    const { topic } = req.body ?? {};
+
+    if (
+      typeof topic !== "string" ||
+      !topic.trim() ||
+      topic.trim().length > 100
+    ) {
+      return res.status(400).json({
+        error: "Please provide a valid topic (maximum 100 characters).",
+      });
     }
 
-    // 3️⃣ Prompt: Force explicit JSON format containing mixed question types
-    const systemInstruction = `
-      You are an expert German language teacher. 
-      Generate exactly 5 distinct quiz questions focusing exclusively on the German grammar concept: "${topic}".
-      
-      You must vary the question formats across a mix of these two styles:
-      1. "mcq": A multiple choice question testing articles, endings, or syntax. Must include an "options" array.
-      2. "typing": A translation prompt asking the user to translate an English sentence to German. Do not provide options.
+    const cleanTopic = topic.trim();
 
-      Return ONLY a valid JSON array matching this exact object structure:
-      [
-        {
-          "type": "mcq",
-          "prompt": "Ich sehe ___ Hund.",
-          "answer": "den",
-          "options": ["der", "die", "den"],
-          "subtopic": "masculine_definite_article",
-          "explanation": "Hund is masculine, acting as a direct object (Akkusativ), changing 'der' to 'den'."
-        },
-        {
-          "type": "typing",
-          "prompt": "Translate: 'I love you' (informal)",
-          "answer": "Ich liebe dich",
-          "subtopic": "pronouns",
-          "explanation": "'you' acts as the direct object of the verb lieben, changing 'du' to 'dich'."
-        }
-      ]
-    `;
-
-    // Request completing using native JSON constraint options
+    // Generate questions
     const completion = await openai.chat.completions.create({
       model: "gpt-4o-mini",
-      messages: [{ role: "user", content: systemInstruction }],
-      response_format: { type: "json_object" } // Enforces pure JSON array generation without backticks
-    });
 
-    const rawContent = completion.choices[0].message.content!;
-    console.log("Raw AI response:", rawContent);
-    // Safely wrap parsed output handles if nested fields slip
-    let parsedJson = JSON.parse(rawContent);
-    
-    let questions: any[] = [];
-if (Array.isArray(parsedJson)) {
-  questions = parsedJson;
-} else if (parsedJson.questions && Array.isArray(parsedJson.questions)) {
-  questions = parsedJson.questions;
-} else if (parsedJson.data && Array.isArray(parsedJson.data)) {
-  questions = parsedJson.data;
-} else {
-  // Fallback if it nested it under a different key entirely
-  const firstKey = Object.keys(parsedJson)[0];
-  if (firstKey && Array.isArray(parsedJson[firstKey])) {
-    questions = parsedJson[firstKey];
-  }
+      messages: [
+        {
+          role: "system",
+          content: `
+You are an expert German language teacher.
+
+Generate exactly 5 distinct quiz questions focusing exclusively
+on this German grammar concept: "${cleanTopic}".
+
+Use a mixture of these two question types:
+
+1. "mcq": A multiple-choice question.
+   Must include an options array.
+
+2. "typing": An English-to-German translation question.
+   Must not include options.
+
+Return a JSON object with this exact structure:
+
+{
+  "questions": [
+    {
+      "type": "mcq",
+      "prompt": "Ich sehe ___ Hund.",
+      "answer": "den",
+      "options": ["der", "die", "den"],
+      "subtopic": "masculine_definite_article",
+      "explanation": "Hund is masculine and acts as a direct object."
+    },
+    {
+      "type": "typing",
+      "prompt": "Translate: I love you (informal)",
+      "answer": "Ich liebe dich",
+      "subtopic": "pronouns",
+      "explanation": "The direct object pronoun is dich."
+    }
+  ]
 }
 
-    // 4️⃣ Store questions in user's profile matching frontend parameters
+Ensure there are exactly 5 questions.
+          `,
+        },
+      ],
+
+      response_format: {
+        type: "json_object",
+      },
+    });
+
+    const rawContent = completion.choices[0].message.content;
+
+    if (!rawContent) {
+      throw new Error("OpenAI returned an empty response.");
+    }
+
+    const parsedJson = JSON.parse(rawContent);
+    const questions = parsedJson.questions;
+
+    // Validate generated questions
+    if (!Array.isArray(questions) || questions.length !== 5) {
+      throw new Error("Invalid question format returned by OpenAI.");
+    }
+
+    for (const q of questions) {
+      if (
+        !["mcq", "typing"].includes(q.type) ||
+        typeof q.prompt !== "string" ||
+        typeof q.answer !== "string" ||
+        typeof q.explanation !== "string"
+      ) {
+        throw new Error("Generated question has an invalid structure.");
+      }
+
+      if (
+        q.type === "mcq" &&
+        (!Array.isArray(q.options) ||
+          q.options.length < 2 ||
+          !q.options.every((option: unknown) => typeof option === "string"))
+      ) {
+        throw new Error("Generated MCQ has invalid options.");
+      }
+    }
+
+    // Save questions to Firestore
     const batch = db.batch();
 
-    questions.forEach((q: any) => {
-      // Creates an auto-generated random ID document ref
+    const savedQuestions = questions.map((q: any) => {
       const ref = db
         .collection("users")
         .doc(userId)
         .collection("questions")
         .doc();
 
-      batch.set(ref, {
-        id: ref.id, // Storing the generated document ID right inside the object properties
-        topic: topic.toLowerCase().trim(),
+      const savedQuestion = {
+        id: ref.id,
+        topic: cleanTopic.toLowerCase(),
         subtopic: q.subtopic || "grammar_practice",
-        conceptId: `${topic.toLowerCase().trim()}_sandbox`,
-        type: q.type === "mcq" ? "mcq" : "typing",
+        conceptId: `${cleanTopic.toLowerCase()}_sandbox`,
+        type: q.type,
         prompt: q.prompt,
         answer: q.answer,
         options: q.type === "mcq" ? q.options : null,
-        explanation: q.explanation || "",
-        
-        // 🧠 Spaced repetition fallback baselines
+        explanation: q.explanation,
         interval: 1,
         easeFactor: 2.5,
         repetitions: 0,
-        nextReview: admin.firestore.Timestamp.now(), // Due immediately
+        nextReview: admin.firestore.Timestamp.now(),
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
+      };
+
+      batch.set(ref, savedQuestion);
+
+      return savedQuestion;
     });
 
     await batch.commit();
 
-    // Return the items directly back to your frontend so it can pass them to the renderer
-    return res.status(200).json({ success: true, data: questions });
-  } catch (err) {
-    console.error("Vercel Function Error:", err);
-    return res.status(500).json({ error: "Failed to generate sandbox questions" });
+    return res.status(200).json({
+      success: true,
+      data: savedQuestions,
+    });
+
+  } catch (error) {
+    console.error("Vercel Function Error:", error);
+
+    if (
+      error instanceof Error &&
+      error.message.includes("Firebase ID token")
+    ) {
+      return res.status(401).json({
+        error: "Invalid or expired authentication token.",
+      });
+    }
+
+    return res.status(500).json({
+      error: "Failed to generate sandbox questions.",
+    });
   }
 }
